@@ -15,6 +15,17 @@
   }
 
   /* ===== 展示区 ===== */
+  /*
+ *      /\_/\  
+ *     ( o.o ) 
+ *      > ^ <
+ *     /|   |\
+ *    (_|   |_)
+ *    
+ *    ~~~~~~~~
+ *   招财喵喵~~ ZYZ专养
+ *   Bug退散
+ */
   .stage { position: relative; flex: 1 1 auto; min-height: 240px; overflow: hidden; }
   canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
   canvas.dragging { cursor: grabbing; }
@@ -49,6 +60,25 @@
   .seg button.act {
     color: #0a0e17; background: #7fc0ff; border-color: #7fc0ff; font-weight: 700;
   }
+
+  /* 模型独立开关 */
+  .models { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-bottom: 10px; }
+  .models button {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 6px 0; font-size: 11px; font-family: inherit; cursor: pointer; letter-spacing: -.01em;
+    color: #7e8da3; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+    border-radius: 7px; transition: .15s;
+  }
+  .models button:hover { color: #cfdced; background: rgba(255,255,255,.08); }
+  .models button i {
+    width: 6px; height: 6px; border-radius: 50%; background: #3d495c; flex: 0 0 auto;
+    transition: .15s;
+  }
+  .models button.on { color: #e9f1fb; background: rgba(127,192,255,.13); border-color: rgba(127,192,255,.42); }
+  .models button.on i { background: var(--c, #7fc0ff); box-shadow: 0 0 7px var(--c, #7fc0ff); }
+  .legend { display: flex; flex-wrap: wrap; gap: 5px 10px; margin: -4px 0 10px; min-height: 0; }
+  .legend span { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: #8e9cb2; letter-spacing: -.01em; }
+  .legend span b { width: 7px; height: 7px; border-radius: 2px; flex: 0 0 auto; box-shadow: 0 0 6px currentColor; }
   .mini { display: grid; grid-template-columns: 56px 1fr 54px; gap: 6px; align-items: center; margin-bottom: 6px; }
   .mini label { font-size: 11.5px; color: #9aa8bd; white-space: nowrap; }
   .mini input[type="number"] { height: 21px; font-size: 11px; }
@@ -262,6 +292,9 @@
 
     .seg { gap: 6px; margin-bottom: 10px; }
     .seg button { padding: 12px 0; font-size: 13px; border-radius: 9px; }
+    .models { gap: 7px; margin-bottom: 12px; }
+    .models button { padding: 11px 0; font-size: 13px; border-radius: 9px; }
+    .models button i { width: 8px; height: 8px; }
     .mini { grid-template-columns: 74px 1fr 64px; gap: 8px; margin-bottom: 12px; }
     .mini label { font-size: 13px; }
     .mini select, .mini input[type="number"] { height: 34px; font-size: 13px; }
@@ -312,6 +345,7 @@
     <br /><b>点划线</b> = 被挡住看不见的棱 &nbsp;·&nbsp; 每条棱标：<b>相对</b>比例 / <b>视觉</b>长度 / <b>角</b>度
     <br /><b>一点透视</b> 心点左右拖 = 偏心取景，上下拖 = 视点高度
     <br /><b>基准棱</b> 可指定任意一条 = 1.000 &nbsp;·&nbsp; <b>对角线校验</b>：每面两对角线交点 = 面心，三组面心连线交于一点
+    <br /><b>模型</b> 六面体 / 头骨 / 脊骨+胸骨 / 盆骨 每次显示一个，骨骼自带固定比例的参考六面体，虚线截面 = 关键比例
   </div>
 
   <button class="mfab" id="mFab">⚙ 透视 · 参数</button>
@@ -320,6 +354,14 @@
   <div class="floating">
     <button class="fold" id="sideFold" title="收起面板">▸</button>
     <div class="sheet-top"><span>透视 / 参数</span><button id="mClose">收起</button></div>
+    <h4>模型 · 每次显示一个</h4>
+    <div class="models" id="mdlBar">
+      <button data-m="box" class="on" style="--c:#7fc0ff"><i></i>六面体</button>
+      <button data-m="skull" style="--c:#c0a8ff"><i></i>头骨</button>
+      <button data-m="spine" style="--c:#ffd166"><i></i>脊骨+胸骨</button>
+      <button data-m="pelvis" style="--c:#ff8fb1"><i></i>盆骨</button>
+    </div>
+    <div class="legend" id="mdlLegend"></div>
     <h4>透视</h4>
     <div class="seg" id="segOn">
       <button data-v="on" class="act">开启透视</button>
@@ -406,6 +448,7 @@
     ppxN: 0,              // 一点透视的主点（心点）水平偏移，按画面宽度归一化（-0.45 … 0.45）
     zoom: 1,
     guides: true, nums: true, vg: true,   // vg: 顶点水平辅助线
+    model: 'box',      // 当前显示的模型：'box' | 'skull' | 'spine' | 'pelvis' | null（每次只显示一个）
     refEdge: 'auto',      // 'auto' 最长棱 | 棱 id（a1…c4）| 'ax' 中轴
     refVal: 0,            // 基准值（基准棱的真实长度/单位）；0 = 自动取该棱真实长度
     diag: false           // 对角线透视校验
@@ -594,8 +637,21 @@
     }
     var axTop = projXYZ(0, hy, 0), axBot = projXYZ(0, -hy, 0);
 
+    // 带深度信息的投影：d 越大越远，用于给解剖模型做远近浓淡
+    function pf(x, y, z) {
+      var X = m[0][0] * x + m[0][1] * y + m[0][2] * z;
+      var Y = m[1][0] * x + m[1][1] * y + m[1][2] * z + eyeH;
+      var Z = m[2][0] * x + m[2][1] * y + m[2][2] * z;
+      var depth = ortho ? 1 : Math.max(D - Z, D * 0.02);
+      return {
+        x: cx + f * (X / depth) + pshift(depth),
+        y: cy + f * (-Y / depth + eyeH * kc),
+        d: ortho ? -Z : depth
+      };
+    }
+
     return { w: w, h: h, cx: cx, cy: cy, f: f, D: D, kc: kc, eyeH: eyeH, ortho: ortho, ppx: ppx, eyeX: eyeX,
-             P: P, DP: DP, axTop: axTop, axBot: axBot, projXYZ: projXYZ };
+             P: P, DP: DP, axTop: axTop, axBot: axBot, projXYZ: projXYZ, pf: pf };
   }
 
   // 某个方向的消失点在屏幕上的位置
@@ -713,7 +769,858 @@
     }
   }
 
-  /* ================= 渲染 ================= */
+/* ================= 解剖示意模型：头骨 / 脊骨+胸骨 / 盆骨 =================
+     每个模型用自己的局部比例建模（最长边归一），绘制时等比缩放到「自己的参考六面体」，
+     参考六面体的比例由模型自身决定，不受 a / b / c 参数控制。
+     segs  = [{a:[x,y,z], b:[x,y,z], w:线宽权重}]
+     polys = [[[x,y,z], …]]  骨板淡填充
+     guides= [{y: 局部高度, label: 比例分界}] */
+
+  var PART_C = null;                 // 当前绘制部件的颜色（各 build 函数里切换）
+  var SMOOTH_ITER = 1;               // 折线细分轮数（构件可临时调高）
+  /* Chaikin 细分：把折线磨圆，控制点密集时只是加密，稀疏时把拐角过渡成弧 */
+  function chaikin3(pts, closed) {
+    var n = pts.length, out = [], i, p, q;
+    if (n < 3) return pts.slice();
+    if (!closed) out.push(pts[0]);
+    var lim = closed ? n : n - 1;
+    for (i = 0; i < lim; i++) {
+      p = pts[i]; q = pts[(i + 1) % n];
+      out.push([0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1], 0.75 * p[2] + 0.25 * q[2]]);
+      out.push([0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1], 0.25 * p[2] + 0.75 * q[2]]);
+    }
+    if (!closed) out.push(pts[n - 1]); else out.push(out[0].slice());
+    return out;
+  }
+  function smooth3(pts, closed, iter) {
+    var k = iter || 1;
+    for (var i = 0; i < k; i++) {
+      if (pts.length < 3) break;
+      pts = chaikin3(pts, closed);
+    }
+    return pts;
+  }
+  function pushLine(arr, pts, w) {
+    var q = pts.length >= 3 ? smooth3(pts, false, SMOOTH_ITER) : pts;
+    for (var i = 0; i < q.length - 1; i++) arr.push({ a: q[i], b: q[i + 1], w: w || 1, c: PART_C });
+  }
+  function pushLoop(arr, pts, w) {
+    var q = smooth3(pts, true, SMOOTH_ITER);
+    for (var i = 0; i < q.length - 1; i++) arr.push({ a: q[i], b: q[i + 1], w: w || 1, c: PART_C });
+  }
+  function pushLoopRaw(arr, pts, w) {              // 已细分过的点，不再二次平滑
+    for (var i = 0; i < pts.length - 1; i++) arr.push({ a: pts[i], b: pts[i + 1], w: w || 1, c: PART_C });
+  }
+  function polySmooth(pts) { return smooth3(pts, true, 2); }
+  function ringXZ(cx0, cy0, cz0, rx, rz, n) {
+    var out = [];
+    n = n || 28;
+    for (var i = 0; i <= n; i++) {
+      var t = (i / n) * Math.PI * 2;
+      out.push([cx0 + rx * Math.cos(t), cy0, cz0 + rz * Math.sin(t)]);
+    }
+    return out;
+  }
+  // 3D 版 Catmull-Rom（肋骨 / 锁骨这类要空间弯的骨）
+  function catmull3(pts, t) {
+    var n = pts.length - 1;
+    var f = t * n, i = Math.min(n - 1, Math.max(0, Math.floor(f))), k = f - i;
+    var p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n, i + 2)];
+    function cr(a, b, c, d) {
+      var k2 = k * k, k3 = k2 * k;
+      return 0.5 * ((2 * b) + (-a + c) * k + (2 * a - 5 * b + 4 * c - d) * k2 + (-a + 3 * b - 3 * c + d) * k3);
+    }
+    return [cr(p0[0], p1[0], p2[0], p3[0]), cr(p0[1], p1[1], p2[1], p3[1]), cr(p0[2], p1[2], p2[2], p3[2])];
+  }
+  // 球体线框：三个大圆（眼球 / 肱骨头 / 股骨头）
+  function pushSphere(arr, c, r, w, noSide) {
+    var n = 26, i, t;
+    for (i = 0; i <= n; i++) {          // 水平圈
+      t = i / n * Math.PI * 2;
+      if (i < n) arr.push({ a: [c[0] + r * Math.cos(t), c[1], c[2] + r * Math.sin(t)],
+                            b: [c[0] + r * Math.cos((i + 1) / n * Math.PI * 2), c[1], c[2] + r * Math.sin((i + 1) / n * Math.PI * 2)], w: w, c: PART_C });
+    }
+    for (i = 0; i <= n; i++) {          // 正面竖圈
+      t = i / n * Math.PI * 2;
+      if (i < n) arr.push({ a: [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t), c[2]],
+                            b: [c[0] + r * Math.cos((i + 1) / n * Math.PI * 2), c[1] + r * Math.sin((i + 1) / n * Math.PI * 2), c[2]], w: w, c: PART_C });
+    }
+    if (noSide) return;
+    for (i = 0; i <= n; i++) {          // 侧面竖圈
+      t = i / n * Math.PI * 2;
+      if (i < n) arr.push({ a: [c[0], c[1] + r * Math.cos(t), c[2] + r * Math.sin(t)],
+                            b: [c[0], c[1] + r * Math.cos((i + 1) / n * Math.PI * 2), c[2] + r * Math.sin((i + 1) / n * Math.PI * 2)], w: w, c: PART_C });
+    }
+  }
+
+  function curve3(pts, n) {
+    var out = [];
+    for (var i = 0; i <= n; i++) out.push(catmull3(pts, i / n));
+    return out;
+  }
+
+  // Catmull-Rom：把控制点串成平滑曲线
+  function catmull(pts, t) {
+    var n = pts.length - 1;
+    var f = t * n, i = Math.min(n - 1, Math.max(0, Math.floor(f))), k = f - i;
+    var p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n, i + 2)];
+    function cr(a, b, c, d) {
+      var k2 = k * k, k3 = k2 * k;
+      return 0.5 * ((2 * b) + (-a + c) * k + (2 * a - 5 * b + 4 * c - d) * k2 + (-a + 3 * b - 3 * c + d) * k3);
+    }
+    return [cr(p0[0], p1[0], p2[0], p3[0]), cr(p0[1], p1[1], p2[1], p3[1])];
+  }
+
+  /* ---------- 头骨：宽 0.60 · 高 0.79 · 深 0.68 ----------
+     比例依真人颅骨前面观：眉弓在上 1/4，眶高≈眶宽略高，梨状孔上尖下宽，
+     颅盖最长处在中后 1/3，下颌宽 < 颧宽 < 颅宽。 */
+  function buildSkull() {
+    PART_C = '#c2a9ff';   // 颅盖 / 骨缝
+    var S = [], CC = [0, 0.175, -0.05], RX = 0.285, RY = 0.265, RZ = 0.325;
+
+    // ===== 颅盖 =====
+    [0, 36, 72, 108, 144].forEach(function (ph) {
+      var c = Math.cos(ph * D2R), s2 = Math.sin(ph * D2R), pts = [];
+      for (var t = 0; t <= 360; t += 18) {
+        var tr = t * D2R;
+        pts.push([CC[0] + RX * Math.sin(tr) * c, CC[1] + RY * Math.cos(tr), CC[2] + RZ * Math.sin(tr) * s2]);
+      }
+      pushLine(S, pts, 0.6);
+    });
+    [-0.62, -0.24, 0.26, 0.66].forEach(function (k) {
+      var rr = Math.sqrt(Math.max(0, 1 - k * k));
+      pushLoop(S, ringXZ(CC[0], CC[1] + RY * k, CC[2], RX * rr, RZ * rr, 30), 0.58);
+    });
+
+    // 矢状缝（正中，前额 → 枕部）
+    var sag = [];
+    for (var t1 = -88; t1 <= 88; t1 += 7) {
+      var tr1 = t1 * D2R;
+      sag.push([0, CC[1] + RY * 1.006 * Math.cos(tr1), CC[2] + RZ * 1.006 * Math.sin(tr1)]);
+    }
+    pushLine(S, sag, 1.45);
+    // 冠状缝 / 人字缝
+    function vaultArc(zc, aFrom, aTo, w) {
+      var k = (zc - CC[2]) / RZ;
+      if (Math.abs(k) >= 0.98) return;
+      var sc = Math.sqrt(1 - k * k), pts = [];
+      for (var a = aFrom; a <= aTo; a += 6) {
+        var ar = a * D2R;
+        pts.push([CC[0] + RX * sc * Math.cos(ar) * 1.006, CC[1] + RY * sc * Math.sin(ar) * 1.006, zc]);
+      }
+      pushLine(S, pts, w);
+    }
+    vaultArc(CC[2] + 0.115, 12, 168, 1.3);
+    vaultArc(CC[2] - 0.205, 12, 168, 1.15);
+
+    // ===== 眉弓：左右各一道弓，中间连成眉间 =====
+    [-1, 1].forEach(function (sg) {
+      var bow = [];
+      for (var x = 0.02; x <= 0.205; x += 0.03) bow.push([sg * x, 0.238 - 0.05 * x * x * 4, 0.288 - 1.7 * x * x]);
+      pushLine(S, bow, 1.45);
+    });
+    pushLine(S, [[-0.02, 0.238, 0.288], [0, 0.243, 0.293], [0.02, 0.238, 0.288]], 1.3);
+
+    PART_C = '#79d0ff';   // 面骨（眶 / 鼻 / 颧 / 上颌）
+    // ===== 眼眶：近似圆角方形（略微竖长），内侧靠近、外侧偏后 =====
+    // 眶缘轮廓：真实的眶口是「上缘近直、外侧缘竖、下缘外低、内侧缘略圆」的圆角四边形，
+    // 不是椭圆；外侧缘比内侧缘靠后约 1cm。
+    var ORB = [
+      [-0.86, 0.72], [-0.58, 0.93], [-0.20, 1.00], [0.20, 0.97], [0.58, 0.88],
+      [0.85, 0.66], [0.98, 0.30], [1.00, -0.10], [0.92, -0.50], [0.66, -0.80],
+      [0.30, -0.97], [-0.12, -1.00], [-0.52, -0.90], [-0.80, -0.66],
+      [-0.95, -0.30], [-1.00, 0.12], [-0.96, 0.46]
+    ];
+    function orbitPts(sg, cx, cy, cz, rx, ry, tilt) {
+      return ORB.map(function (q) {
+        var u = q[0], v = q[1];
+        var su = u * Math.cos(tilt) - v * Math.sin(tilt);
+        var sv = u * Math.sin(tilt) + v * Math.cos(tilt);
+        var px = sg * rx * su;
+        // 外侧缘比内侧缘后退约 10mm；上缘略比下缘靠前
+        return [cx + px * sg, cy + ry * sv, cz - Math.abs(px) * 0.30 - px * sg * 0.18 - sv * 0.006];
+      });
+    }
+    [-1, 1].forEach(function (sg) {
+      pushLoop(S, orbitPts(sg, sg * 0.130, 0.150, 0.262, 0.084, 0.070, sg * -0.035), 1.25);
+    });
+
+    PART_C = '#78f0c4';   // 眼球
+    // ===== 眼球（陷在眶内，稍靠后）=====
+    [-1, 1].forEach(function (sg) {
+      var ec = [sg * 0.130, 0.150, 0.205], er = 0.050;
+      pushSphere(S, ec, er, 0.8, true);
+      // 角膜 / 虹膜圈：贴在眼球前极，直径约 12mm
+      var pu = [];
+      for (var i = 0; i <= 14; i++) {
+        var t = i / 14 * Math.PI * 2;
+        pu.push([ec[0] + 0.014 * Math.cos(t), ec[1] + 0.014 * Math.sin(t), ec[2] + er - 0.001]);
+      }
+      pushLoop(S, pu, 0.6);
+    });
+
+    PART_C = '#79d0ff';
+    // ===== 鼻骨 + 梨状孔（上尖下宽）=====
+    [-1, 1].forEach(function (sg) {
+      pushLine(S, [[sg * 0.014, 0.243, 0.292], [sg * 0.018, 0.165, 0.288], [sg * 0.022, 0.092, 0.284]], 1.05);
+    });
+    var na = [
+      [0, 0.090, 0.288],
+      [-0.020, 0.045, 0.285], [-0.038, 0.005, 0.281], [-0.050, -0.032, 0.277],
+      [-0.056, -0.062, 0.273], [-0.034, -0.076, 0.271], [0, -0.079, 0.270],
+      [0.034, -0.076, 0.271], [0.056, -0.062, 0.273],
+      [0.050, -0.032, 0.277], [0.038, 0.005, 0.281], [0.020, 0.045, 0.285]
+    ];
+    pushLoop(S, na, 1.25);
+    // 鼻中隔 + 前鼻棘
+    pushLine(S, [[0, 0.090, 0.288], [0, -0.079, 0.270]], 0.75);
+    pushLine(S, [[0, -0.079, 0.270], [0, -0.092, 0.265]], 0.9);
+
+    // ===== 颧骨与颧弓 =====
+    [-1, 1].forEach(function (sg) {
+      // 眶下缘 → 颧骨体 → 颧弓
+      pushLine(S, [[sg * 0.205, 0.075, 0.235], [sg * 0.245, 0.045, 0.195], [sg * 0.258, 0.010, 0.165]], 1.15);
+      pushLine(S, [[sg * 0.258, 0.010, 0.165], [sg * 0.288, 0.020, 0.060],
+                   [sg * 0.275, 0.030, -0.060], [sg * 0.235, 0.045, -0.130]], 1.05);
+      // 颧骨体外下缘（颊面）
+      pushLine(S, [[sg * 0.245, 0.045, 0.195], [sg * 0.215, -0.02, 0.215], [sg * 0.175, -0.055, 0.240]], 0.8);
+    });
+
+    // ===== 上颌：眶下缘 + 犬齿窝 + 齿槽突 =====
+    [-1, 1].forEach(function (sg) {
+      pushLine(S, [[sg * 0.055, 0.055, 0.262], [sg * 0.115, 0.058, 0.250], [sg * 0.175, 0.062, 0.235]], 0.95);
+      // 犬齿窝
+      pushLine(S, [[sg * 0.135, 0.02, 0.245], [sg * 0.150, -0.03, 0.243], [sg * 0.130, -0.075, 0.245]], 0.6);
+      // 上颌外侧缘 → 齿槽突
+      pushLine(S, [[sg * 0.115, -0.09, 0.250], [sg * 0.118, -0.135, 0.235]], 0.8);
+    });
+    // 上颌前面（鼻旁 → 齿槽突的竖向轮廓）
+    // 鼻腔内：下鼻甲两道刻线
+    [-1, 1].forEach(function (sg) {
+      pushLine(S, [[sg * 0.006, -0.012, 0.276], [sg * 0.030, -0.018, 0.274], [sg * 0.040, -0.032, 0.272]], 0.45);
+      pushLine(S, [[sg * 0.006, -0.042, 0.273], [sg * 0.032, -0.048, 0.271], [sg * 0.044, -0.058, 0.270]], 0.45);
+    });
+
+    // 齿槽弓（U 形）
+    var arch = [];
+    for (var a2 = -1; a2 <= 1.001; a2 += 0.1) {
+      arch.push([a2 * 0.115, -0.142 + 0.020 * a2 * a2, 0.262 - 0.210 * a2 * a2]);
+    }
+    pushLine(S, arch, 1.0);
+
+    // 上牙列 + 单颗牙刻线
+    var tU = [];
+    // 咬合面线（上下牙共享，基本水平，磨牙段略高）
+    function OT(x) { var t = Math.min(1, Math.abs(x) / 0.114); return -0.176 + 0.004 * t * t; }
+    // 上牙颈线 = 咬合线 + 冠高（切牙冠长、磨牙冠短）
+    function UC(x) { var t = Math.min(1, Math.abs(x) / 0.114); return OT(x) + 0.026 - 0.008 * t * t; }
+    function UZ(x) { var t = Math.abs(x) / 0.114; return 0.258 - 0.200 * t * t; }
+    for (var x2 = -0.114; x2 <= 0.115; x2 += 0.0175) tU.push([x2, UC(x2), UZ(x2)]);
+    pushLine(S, tU, 0.9);
+    // 牙位分界（中切牙 / 侧切牙 / 尖牙 / 前磨牙 ×2 / 磨牙 ×3），宽度按真实比例
+    var UBD = [0.135, 0.245, 0.365, 0.470, 0.575, 0.720, 0.865, 1.0];
+    UBD.forEach(function (fr) {
+      [-1, 1].forEach(function (sg) {
+        var xt = sg * fr * 0.106;
+        pushLine(S, [[xt, UC(xt), UZ(xt)], [xt, OT(xt), UZ(xt) - 0.003]], 0.45);
+      });
+    });
+
+    PART_C = '#ffce5e';   // 下颌骨
+    // ===== 下颌骨：升支（后缘/前缘/髁突/冠突）+ 下颌体（牙槽缘 + 下缘） =====
+    var MY = 0.026;                       // 整体上抬，让下牙咬合线贴住上牙
+    function mp(q) { return [q[0], q[1] + MY, q[2]]; }
+    // 下颌牙槽缘曲线（y 随 |x| 抬高、z 随 |x| 后收），骨与牙共用
+    function AY(x) { var t = Math.min(1, Math.abs(x) / 0.124); return -0.242 + 0.026 * t * t + MY; }
+    function AZ(x) { var t = Math.min(1, Math.abs(x) / 0.124); return 0.246 - 0.190 * t * t; }
+    [-1, 1].forEach(function (sg) {
+      function sg1(arr) { return arr.map(function (q) { return [sg * q[0], q[1] + MY, q[2]]; }); }
+      // 髁突：小圆头
+      var cd = [];
+      for (var ci = 0; ci <= 8; ci++) {
+        var ca = ci / 8 * Math.PI;
+        cd.push([sg * (0.154 + 0.016 * Math.cos(ca)), 0.016 + 0.015 * Math.sin(ca), -0.104]);
+      }
+      pushLine(S, cd, 1.0);
+      // 髁突 → 下颌切迹 → 冠突（升支上缘）
+      pushLine(S, sg1([[0.168, 0.012, -0.110], [0.138, -0.024, -0.062], [0.106, 0.026, 0.006]]), 1.1);
+      // 冠突前缘 → 升支前缘
+      pushLine(S, sg1([[0.106, 0.026, 0.006], [0.112, -0.010, 0.034],
+                       [0.120, -0.090, 0.050], [0.124, -0.190, 0.056]]), 1.0);
+      // 升支后缘 → 下颌角（角在齿槽缘下方约一个下颌体的高度）
+      pushLine(S, sg1([[0.168, 0.012, -0.110], [0.170, -0.086, -0.068], [0.166, -0.166, -0.036],
+                       [0.158, -0.240, -0.010]]), 1.15);
+      // 下颌角 → 下颌体下缘 → 颏（浅而宽的一条弧）
+      pushLine(S, sg1([[0.158, -0.240, -0.010], [0.152, -0.276, 0.030], [0.138, -0.308, 0.090],
+                       [0.114, -0.330, 0.146], [0.086, -0.348, 0.194], [0.056, -0.360, 0.226],
+                       [0.032, -0.366, 0.244]]), 1.3);
+      // 下颌体下缘内侧（厚度）
+      pushLine(S, sg1([[0.144, -0.256, 0.034], [0.128, -0.288, 0.094],
+                       [0.096, -0.314, 0.152], [0.058, -0.336, 0.198]]), 0.4);
+      // 牙槽缘（下颌体上缘）：与下牙列共用同一条曲线，牙才长在骨上
+      var am = [];
+      for (var ax = 0.124; ax >= 0.004; ax -= 0.015) am.push([sg * ax, AY(ax), AZ(ax)]);
+      pushLine(S, am, 1.05);
+      // 颏孔
+      pushLine(S, sg1([[0.046, -0.274, 0.208], [0.059, -0.278, 0.202],
+                       [0.057, -0.288, 0.199], [0.044, -0.284, 0.205]]), 0.45);
+      // 下颌孔
+      pushLine(S, sg1([[0.156, -0.140, 0.000], [0.170, -0.146, -0.014],
+                       [0.166, -0.166, -0.020], [0.152, -0.160, -0.004]]), 0.5);
+      // 髁突颈（把髁突和升支连起来，别读成悬空的钩子）
+      pushLine(S, sg1([[0.166, -0.014, -0.106], [0.164, -0.032, -0.094], [0.162, -0.054, -0.086]]), 0.85);
+      // 升支外面的斜线（咬肌/下颌支外侧面），让升支读成一块板
+      pushLine(S, sg1([[0.130, -0.058, 0.014], [0.146, -0.140, -0.008]]), 0.35);
+    });
+    // 颏隆凸
+    pushLine(S, [[-0.032, -0.366, 0.244], [-0.018, -0.371, 0.250], [0, -0.373, 0.253],
+                 [0.018, -0.371, 0.250], [0.032, -0.366, 0.244]].map(mp), 1.1);
+    // 下牙列：牙颈落在牙槽缘上，牙冠向上咬合
+    var tL = [];
+    for (var x3 = -0.108; x3 <= 0.109; x3 += 0.0155) tL.push([x3, AY(x3), AZ(x3)]);
+    pushLine(S, tL, 0.85);
+    var LBD = [0.130, 0.240, 0.360, 0.470, 0.580, 0.725, 0.870, 1.0];
+    LBD.forEach(function (fr) {
+      [-1, 1].forEach(function (sg) {
+        var x4 = sg * fr * 0.098, y4 = AY(x4), z4 = AZ(x4);
+        var ot4 = OT(x4) - 0.002;                 // 下牙切缘略低于上牙切缘
+        if (ot4 < y4 + 0.006) ot4 = y4 + 0.006;    // 骨缘再高也保证露出一截牙
+        pushLine(S, [[x4, y4, z4], [x4, ot4, z4 - 0.004]], 0.4);
+      });
+    });
+
+    PART_C = '#79d0ff';   // 面骨细节
+    // ===== 孔与缝 =====
+    [-1, 1].forEach(function (sg) {
+      // 眶上孔（眉弓上缘的小缺口）
+      pushLine(S, [[sg * 0.066, 0.2365, 0.2788], [sg * 0.075, 0.2302, 0.2784],
+                   [sg * 0.084, 0.2365, 0.2788]], 0.55);
+      // 眶下孔（眶下缘下方）
+      pushLine(S, [[sg * 0.098, 0.056, 0.2490], [sg * 0.112, 0.054, 0.2470],
+                   [sg * 0.110, 0.040, 0.2466], [sg * 0.096, 0.042, 0.2486]], 0.5);
+      // 颧面孔（颧骨体上）
+      pushLine(S, [[sg * 0.238, 0.052, 0.2035], [sg * 0.250, 0.050, 0.1985],
+                   [sg * 0.248, 0.038, 0.1975], [sg * 0.236, 0.040, 0.2025]], 0.45);
+      // 眶尖 + 眶上裂 / 眶下裂（让眼眶有深度，不只是一圈边）
+      var ap = [];
+      for (var ai = 0; ai <= 10; ai++) {
+        var at = ai / 10 * Math.PI * 2;
+        ap.push([sg * 0.128 + 0.022 * Math.cos(at), 0.146 + 0.018 * Math.sin(at), 0.196]);
+      }
+      pushLoop(S, ap, 0.5);
+      pushLine(S, [[sg * 0.108, 0.170, 0.205], [sg * 0.128, 0.168, 0.198], [sg * 0.152, 0.170, 0.200]], 0.45);
+      pushLine(S, [[sg * 0.112, 0.126, 0.203], [sg * 0.132, 0.124, 0.197], [sg * 0.152, 0.128, 0.200]], 0.45);
+      // 颧弓下缘（给颧弓厚度）
+      pushLine(S, [[sg * 0.256, 0.000, 0.166], [sg * 0.281, -0.006, 0.062],
+                   [sg * 0.268, 0.006, -0.056], [sg * 0.230, 0.022, -0.124]], 0.7);
+      // 泪骨窝（眶内侧壁上的小凹）
+      pushLine(S, [[sg * 0.074, 0.172, 0.229], [sg * 0.066, 0.150, 0.226],
+                   [sg * 0.070, 0.126, 0.224], [sg * 0.080, 0.146, 0.227], [sg * 0.074, 0.172, 0.229]], 0.45);
+      // 颧骨额突 → 眶外侧缘 → 颞线（颞窝前界）
+      pushLine(S, [[sg * 0.212, 0.120, 0.215], [sg * 0.226, 0.180, 0.120],
+                   [sg * 0.218, 0.226, 0.040]], 0.6);
+    });
+    // 上颌间缝（人中位置的骨缝，从梨状孔尖到门齿之间）
+    pushLine(S, [[0, -0.079, 0.270], [0, -0.116, 0.266], [0, -0.148, 0.262]], 0.55);
+    // 鼻骨间缝（鼻梁正中）
+    pushLine(S, [[0, 0.243, 0.292], [0, 0.190, 0.288], [0, 0.140, 0.286], [0, 0.092, 0.284]], 0.5);
+
+    PART_C = '#9ec8ff';   // 颞骨 / 枕骨
+    // ===== 颞骨：外耳门 + 乳突 =====
+    [-1, 1].forEach(function (sg) {
+      var ear = [];
+      for (var i = 0; i <= 14; i++) {
+        var t = i / 14 * Math.PI * 2;
+        ear.push([sg * 0.268, 0.005 + 0.027 * Math.cos(t), -0.075 + 0.019 * Math.sin(t)]);
+      }
+      pushLoop(S, ear, 0.95);
+      pushLine(S, [[sg * 0.255, -0.045, -0.070], [sg * 0.240, -0.095, -0.085], [sg * 0.215, -0.085, -0.100]], 0.85);
+      // 颞线
+      pushLine(S, [[sg * 0.208, 0.243, 0.140], [sg * 0.278, 0.190, 0.020], [sg * 0.252, 0.140, -0.110]], 0.7);
+      // 鳞状缝（颞鳞与顶骨的交界，从颧弓根向后上绕）
+      pushLine(S, [[sg * 0.244, 0.062, -0.118], [sg * 0.262, 0.116, -0.062],
+                   [sg * 0.254, 0.168, 0.010], [sg * 0.222, 0.202, 0.078]], 0.65);
+      // 关节结节 + 下颌窝（颞下颌关节处，髁突就顶在这里）
+      pushLine(S, [[sg * 0.206, 0.026, -0.150], [sg * 0.196, 0.010, -0.140],
+                   [sg * 0.190, -0.014, -0.132]], 0.6);
+      // 枕乳缝
+      pushLine(S, [[sg * 0.228, -0.060, -0.130], [sg * 0.206, -0.110, -0.160]], 0.45);
+      // 茎突（乳突前下方的细长突起）
+      pushLine(S, [[sg * 0.232, -0.052, -0.098], [sg * 0.228, -0.108, -0.104],
+                   [sg * 0.222, -0.148, -0.106]], 0.5);
+    });
+
+    // ===== 枕外隆凸 + 上项线 =====
+    pushLine(S, [[-0.030, CC[1] - RY * 0.42, -RZ * 0.965], [0, CC[1] - RY * 0.40, -RZ * 0.99],
+                 [0.030, CC[1] - RY * 0.42, -RZ * 0.965]], 1.0);
+    [-1, 1].forEach(function (sg) {
+      pushLine(S, [[sg * 0.008, CC[1] - RY * 0.44, -RZ * 0.982], [sg * 0.090, CC[1] - RY * 0.47, -RZ * 0.90],
+                   [sg * 0.150, CC[1] - RY * 0.52, -RZ * 0.80]], 0.5);
+    });
+
+    // ===== 枕骨大孔 =====
+    var fm = [];
+    for (var i2 = 0; i2 <= 16; i2++) {
+      var t2 = i2 / 16 * Math.PI * 2;
+      fm.push([0.052 * Math.cos(t2), CC[1] - RY * 0.985, -0.120 + 0.068 * Math.sin(t2)]);
+    }
+    pushLoop(S, fm, 0.9);
+
+    /* ===== 颈段脊骨（C1–C5，接在枕骨大孔下方） ===== */
+    PART_C = '#ffd166';
+    var cerv = [
+      [-0.118, -0.124], [-0.172, -0.114], [-0.226, -0.102], [-0.280, -0.092],
+      [-0.334, -0.088], [-0.388, -0.092]
+    ];
+    // C1 寰椎：环形，无椎体
+    (function () {
+      var cy = cerv[0][0], cz = cerv[0][1], ring = [];
+      for (var a = 0; a <= 22; a++) {
+        var t = a / 22 * Math.PI * 2;
+        ring.push([0.042 * Math.cos(t), cy, cz + 0.034 * Math.sin(t)]);
+      }
+      pushLoop(S, ring, 0.9);
+      // 前弓
+      pushLine(S, [[-0.020, cy, cz + 0.036], [0.020, cy, cz + 0.036]], 0.7);
+      // 横突
+      pushLine(S, [[-0.042, cy, cz + 0.006], [-0.062, cy - 0.004, cz - 0.010]], 0.7);
+      pushLine(S, [[0.042, cy, cz + 0.006], [0.062, cy - 0.004, cz - 0.010]], 0.7);
+    })();
+    // C2–C5 椎体
+    for (var vi = 1; vi < cerv.length; vi++) {
+      var vy = cerv[vi][0], vz = cerv[vi][1];
+      var vrx = 0.028 - vi * 0.0008, vrz = 0.024 - vi * 0.0008, vh = 0.011;
+      var top = [], bot = [];
+      for (var e8 = 0; e8 < 8; e8++) {
+        var te = e8 / 8 * Math.PI * 2;
+        top.push([vrx * Math.cos(te), vy + vh, vz + vrz * Math.sin(te)]);
+        bot.push([vrx * Math.cos(te), vy - vh, vz + vrz * Math.sin(te)]);
+      }
+      pushLoop(S, top.concat([top[0]]), 0.8);
+      pushLoop(S, bot.concat([bot[0]]), 0.7);
+      for (var c4 = 0; c4 < 4; c4++) {
+        pushLine(S, [top[c4 * 2], bot[c4 * 2]], 0.7);
+      }
+      // 椎弓根 → 棘突（颈椎短小、末端分叉）
+      pushLine(S, [[-vrx, vy, vz - vrz], [-0.026, vy - 0.004, vz - vrz - 0.030]], 0.75);
+      pushLine(S, [[vrx, vy, vz - vrz], [0.026, vy - 0.004, vz - vrz - 0.030]], 0.75);
+      pushLine(S, [[-0.026, vy - 0.004, vz - vrz - 0.030], [-0.010, vy - 0.016, vz - vrz - 0.044]], 0.7);
+      pushLine(S, [[0.026, vy - 0.004, vz - vrz - 0.030], [0.010, vy - 0.016, vz - vrz - 0.044]], 0.7);
+      // 横突
+      pushLine(S, [[vrx, vy, vz + 0.004], [vrx + 0.030, vy - 0.006, vz + 0.002]], 0.7);
+      pushLine(S, [[-vrx, vy, vz + 0.004], [-vrx - 0.030, vy - 0.006, vz + 0.002]], 0.7);
+    }
+    // 枢椎齿突：伸进 C1 环内
+    pushLine(S, [[0, cerv[1][0] + 0.012, cerv[1][1] + 0.010], [0, cerv[1][0] + 0.052, cerv[1][1] + 0.014]], 1.0);
+    pushLoop(S, [[-0.011, cerv[1][0] + 0.052, cerv[1][1] + 0.014],
+                 [0.011, cerv[1][0] + 0.052, cerv[1][1] + 0.014],
+                 [0.011, cerv[1][0] + 0.060, cerv[1][1] + 0.010],
+                 [-0.011, cerv[1][0] + 0.060, cerv[1][1] + 0.010]], 0.8);
+    // 椎体前缘连线
+    pushLine(S, [[0, cerv[0][0] - 0.004, cerv[0][1] + 0.036]].concat(cerv.map(function (q) { return [0, q[0], q[1] + 0.026]; })), 0.5);
+
+    return {
+      segs: S,
+      guides: [
+        { y: 0.44, label: '颅顶' },
+        { y: 0.238, label: '眉弓 · 1/4' },
+        { y: -0.068, label: '鼻底 · 1/2' },
+        { y: -0.351, label: '下颌底' }
+      ]
+    };
+  }
+
+  /* ---------- 整条脊骨 + 胸骨：高 1.00 · 椎体宽 0.12 · 前后深 0.16 ---------- */
+  function buildSpine() {
+    var S = [], POLY = [];
+
+    // 脊柱侧视曲线控制点 [y, z]：颈曲前凸 → 胸曲后凸 → 腰曲前凸
+    var CP = [[0.48, -0.03], [0.40, -0.01], [0.30, 0.015], [0.20, -0.005],
+              [0.08, -0.04], [-0.04, -0.05], [-0.14, -0.03], [-0.24, 0.015], [-0.34, -0.01]];
+
+    PART_C = '#ffd166';   // 脊柱
+    var N = 24, centers = [];
+    for (var i = 0; i < N; i++) {
+      var t = i / (N - 1);
+      var p = catmull(CP, t), y = p[0], z = p[1];
+      var rx = i < 7 ? 0.037 : (i < 19 ? 0.043 : 0.049);   // 椎体宽：颈细、胸中、腰粗
+      var rz = i < 7 ? 0.031 : (i < 19 ? 0.036 : 0.040);
+      var hh = i < 7 ? 0.0080 : 0.0095;
+      // 椎体：上下两个四边形 + 竖棱，读成一节一节
+      var top = [[-rx, y + hh, z - rz], [rx, y + hh, z - rz], [rx, y + hh, z + rz], [-rx, y + hh, z + rz]];
+      var bot = [[-rx, y - hh, z - rz], [rx, y - hh, z - rz], [rx, y - hh, z + rz], [-rx, y - hh, z + rz]];
+      pushLoop(S, top, 0.8);
+      pushLoop(S, bot, 0.75);
+      for (var c4 = 0; c4 < 4; c4++) pushLine(S, [top[c4], bot[c4]], 0.75);
+      // 棘突：颈椎短、胸椎长而下垂、腰椎厚
+      var sp = i < 7 ? 0.028 : (i < 19 ? 0.080 : 0.052);
+      pushLine(S, [[0, y, z - rz], [0, y - 0.014, z - rz - sp]], 1.0);
+      centers.push([0, y, z]);
+    }
+    // 椎体前缘连线（让 24 节读成一整条）
+    pushLine(S, centers, 0.45);
+
+    PART_C = '#ffd166';   // 骶骨 / 尾骨
+    // 骶骨
+    var sac = [[-0.072, -0.355, -0.02], [0.072, -0.355, -0.02], [0.048, -0.455, -0.10], [-0.048, -0.455, -0.10]];
+    POLY.push({ pts: sac, c: PART_C });
+    pushLoop(S, sac, 1.0);
+    pushLine(S, [[0, -0.355, -0.02], [0, -0.455, -0.10]], 0.6);
+    // 尾骨
+    pushLine(S, [[0, -0.455, -0.10], [0, -0.48, -0.125], [0, -0.50, -0.14]], 0.9);
+
+    PART_C = '#fff0bf';   // 胸骨
+    // ---- 胸骨：照解剖图重建（颈静脉切迹 / 锁切迹 / 胸骨角 / 4 个肋切迹 / 剑突）----
+    // z 随高度变化：胸骨角最靠前，上下两端略后收
+    var zf = function (y) { return 0.140 + 0.028 * Math.exp(-Math.pow((y - 0.215) / 0.060, 2)); };
+    var TH = 0.011;
+    // 右半侧轮廓（自上而下，x / y）
+    var R = [
+      [0.084, 0.285], [0.088, 0.268], [0.079, 0.252], [0.072, 0.238], [0.070, 0.228],
+      [0.077, 0.222],                                     // 胸骨角
+      [0.074, 0.208], [0.056, 0.196],                     // 第 2 肋切迹
+      [0.072, 0.182], [0.055, 0.170],                     // 第 3 肋切迹
+      [0.070, 0.156], [0.054, 0.144],                     // 第 4 肋切迹
+      [0.067, 0.130], [0.051, 0.118],                     // 第 5 肋切迹
+      [0.060, 0.104], [0.047, 0.096],
+      [0.022, 0.090], [0.017, 0.070], [0.010, 0.050], [0, 0.045]   // 剑突
+    ];
+    var out = [[-0.030, 0.278], [0, 0.272], [0.030, 0.278]];   // 颈静脉切迹
+    out = out.concat(R);
+    var M = R.map(function (q) { return [-q[0], q[1]]; });
+    out = out.concat(M.slice(0, -1).reverse());
+
+    var SX = 0.74;   // 胸骨横向收窄：真人胸骨 宽:长 ≈ 1:3
+    out = out.map(function (q) { return [q[0] * SX, q[1]]; });
+    var front = out.map(function (q) { return [q[0], q[1], zf(q[1])]; });
+    var back = out.map(function (q) { return [q[0], q[1], zf(q[1]) - 2 * TH]; });
+    POLY.push({ pts: front, c: PART_C });
+    pushLoop(S, front, 1.3);
+    pushLoop(S, back, 0.5);
+    for (var kk = 0; kk < out.length; kk += 2) pushLine(S, [front[kk], back[kk]], 0.55);
+    // 胸骨角 + 骨节横线 + 剑突关节
+    [[0.222, 0.057, 1.2], [0.155, 0.052, 0.6], [0.115, 0.041, 0.6], [0.092, 0.019, 0.8]].forEach(function (L) {
+      pushLine(S, [[-L[1], L[0], zf(L[0])], [L[1], L[0], zf(L[0])]], L[2]);
+    });
+
+    PART_C = '#ff9a5c';   // 肋骨
+    // ---- 肋骨：12 对。后端挂在椎体侧面，前端 1–7 接胸骨、8–10 汇成肋弓、11–12 游离 ----
+    var ribW = [0.100, 0.138, 0.163, 0.180, 0.194, 0.204, 0.210, 0.212, 0.206, 0.192, 0.152, 0.118];
+    var ribD = [0.070, 0.082, 0.092, 0.100, 0.108, 0.114, 0.118, 0.118, 0.112, 0.104, 0.086, 0.072];
+    var ribFrontY = [0.268, 0.222, 0.196, 0.170, 0.144, 0.118, 0.096, 0.078, 0.060, 0.044];
+    var archX = [0, 0, 0, 0, 0, 0, 0, 0.050, 0.042, 0.034];
+    var ribFrontPts = [];
+
+    for (var ri = 0; ri < 12; ri++) {
+      var vp = centers[Math.min(N - 1, 7 + ri)];
+      var yv = vp[1], zv = vp[2];
+      var W = ribW[ri], D = ribD[ri];
+      var freeRib = ri > 9;
+      var yf = freeRib ? yv - 0.05 : ribFrontY[ri];
+      var drop = yv - yf;
+      var xf, zf2, yEnd;
+      if (ri < 7) {
+        xf = 0.040; yEnd = yf; zf2 = zf(yf) - 0.004;
+      } else if (!freeRib) {
+        xf = archX[ri]; yEnd = yf; zf2 = 0.126 - (ri - 7) * 0.012;
+      } else {
+        xf = 0.095; yEnd = yf; zf2 = 0.060;
+      }
+      [-1, 1].forEach(function (sg) {
+        var cps = [
+          [sg * 0.040, yv, zv + 0.026],                        // 肋头：贴椎体
+          [sg * W * 0.55, yv - drop * 0.10, zv - D * 0.66],    // 肋角：先向后
+          [sg * W, yv - drop * 0.42, zv - D * 0.05],           // 最外点
+          [sg * W * 0.76, yv - drop * 0.76, zv + D * 0.58],    // 转向前方
+          [sg * xf, yEnd, zf2]
+        ];
+        pushLine(S, curve3(cps, 13), ri < 7 ? 0.95 : 0.8);
+        if (sg > 0) ribFrontPts[ri] = [xf, yEnd, zf2];
+      });
+    }
+
+    PART_C = '#79d0ff';   // 锁骨
+    // ---- 锁骨：胸骨柄锁切迹 → 肩峰 ----
+    [-1, 1].forEach(function (sg) {
+      pushLine(S, curve3([
+        [sg * 0.070, 0.283, zf(0.283) + 0.004],
+        [sg * 0.120, 0.292, 0.095],
+        [sg * 0.175, 0.288, 0.055],
+        [sg * 0.202, 0.254, -0.012]
+      ], 12), 1.35);
+    });
+
+    PART_C = '#c2a9ff';   // 肩关节（肱骨头）
+    // ---- 肩关节：肱骨头球 + 肱骨颈 ----
+    [-1, 1].forEach(function (sg) {
+      pushSphere(S, [sg * 0.198, 0.222, 0.006], 0.040, 1.0);
+      pushLine(S, [[sg * 0.198, 0.222, 0.006], [sg * 0.225, 0.175, -0.020], [sg * 0.240, 0.120, -0.035]], 1.0);
+    });
+
+    PART_C = '#79d0ff';   // 肩胛骨
+    // ---- 肩胛骨：贴在胸廓后外侧的三角骨板，肩峰与锁骨相接 ----
+    var SCAP = [
+      [0.068, 0.268, -0.112], [0.062, 0.190, -0.106], [0.086, 0.104, -0.078],
+      [0.140, 0.148, -0.052], [0.178, 0.204, -0.030], [0.204, 0.252, -0.016], [0.158, 0.264, -0.014]
+    ];
+    [-1, 1].forEach(function (sg) {
+      var pl = SCAP.map(function (q) { return [sg * q[0], q[1], q[2]]; });
+      pushLoop(S, pl, 1.25);   // 肩胛骨只描线不填充，避免盖住肋骨
+      // 肩胛冈（板上的横向骨脊）
+      pushLine(S, [[sg * 0.074, 0.242, -0.108], [sg * 0.135, 0.246, -0.070], [sg * 0.206, 0.252, -0.014]], 1.0);
+      // 关节盂（接肱骨）
+      pushLine(S, [[sg * 0.176, 0.226, -0.032], [sg * 0.194, 0.220, -0.014], [sg * 0.186, 0.192, -0.018]], 0.8);
+    });
+
+    return {
+      segs: S,
+      polys: POLY,
+      guides: [
+        { y: 0.48, label: '第 1 颈椎' },
+        { y: 0.285, label: '胸骨柄上缘 · T2' },
+        { y: 0.045, label: '剑突尖 · T9' },
+        { y: -0.355, label: '骶骨上缘' },
+        { y: -0.50, label: '尾骨尖' }
+      ]
+    };
+  }
+
+  /* ---------- 盆骨：宽 1.00 · 高 0.71 · 深 0.64 ---------- */
+  function buildPelvis() {
+    var S = [], POLY = [];
+
+    PART_C = '#79d0ff';   // 耻骨 / 坐骨 / 髋臼
+    // 骨盆界线：骶骨岬 → 弓状线 → 髂耻隆起 → 耻骨联合（左右各一条，共用两端点）
+    var brimR = [[0, 0.16, -0.30], [0.09, 0.05, -0.20], [0.19, -0.05, -0.06],
+                 [0.24, -0.16, 0.10], [0.14, -0.26, 0.21], [0, -0.28, 0.25]];
+    pushLine(S, brimR, 1.0);
+    pushLine(S, brimR.map(function (q) { return [-q[0], q[1], q[2]]; }), 1.0);
+
+    [-1, 1].forEach(function (sg) {
+      PART_C = '#ff8fb1';   // 髂骨（翼板 + 髂嵴）
+      // 髂嵴弧：髂前上棘 → 髂嵴 → 髂后上棘
+      var crest = [[0.30, 0.10, 0.24], [0.41, 0.20, 0.12], [0.48, 0.26, -0.04],
+                   [0.41, 0.22, -0.18], [0.16, 0.16, -0.26]];
+      // 翼板：髂嵴弧 + 骶髂面 + 弓状线 + 髋臼上缘 + 前缘
+      var wing = crest.concat([[0.10, 0.10, -0.26], [0.19, -0.05, -0.06], [0.30, -0.13, 0.04], [0.27, 0.0, 0.16]]);
+      var wp = wing.map(function (q) { return [sg * q[0], q[1], q[2]]; });
+      POLY.push({ pts: wp, c: PART_C });
+      pushLoop(S, wp, 1.25);
+      // 髂窝曲面：两条等高弧，别让翼板读成一张平板
+      pushLine(S, [[sg * 0.31, 0.10, 0.22], [sg * 0.38, 0.06, 0.05], [sg * 0.34, -0.02, -0.12],
+                   [sg * 0.20, -0.04, -0.18]], 0.8);
+      pushLine(S, [[sg * 0.30, 0.20, 0.10], [sg * 0.36, 0.14, -0.03], [sg * 0.30, 0.08, -0.16]], 0.7);
+
+      PART_C = '#79d0ff';   // 髋臼 / 坐骨
+      // 髋臼
+      var pts = [];
+      for (var i = 0; i <= 20; i++) {
+        var t = i / 20 * Math.PI * 2;
+        pts.push([sg * 0.345, -0.13 + 0.085 * Math.cos(t), 0.05 + 0.085 * Math.sin(t)]);
+      }
+      pushLoop(S, pts, 1.05);
+      pushLine(S, [[sg * 0.30, -0.13, 0.04], [sg * 0.345, -0.13, 0.05]], 0.8);
+
+      // 坐骨：髋臼 → 坐骨棘 → 坐骨结节 → 坐骨支回到耻骨
+      pushLine(S, [[sg * 0.33, -0.21, 0.0], [sg * 0.28, -0.33, -0.03], [sg * 0.20, -0.40, -0.04],
+                   [sg * 0.12, -0.34, 0.10], [sg * 0.14, -0.26, 0.21]], 1.05);
+      // 闭孔上缘（髋臼 → 耻骨）
+      pushLine(S, [[sg * 0.33, -0.16, 0.10], [sg * 0.24, -0.24, 0.17], [sg * 0.14, -0.26, 0.21]], 0.85);
+    });
+
+    PART_C = '#ffd166';   // 骶骨 / 尾骨
+    // 骶骨
+    var sac = [[-0.10, 0.17, -0.27], [0.10, 0.17, -0.27], [0.085, -0.10, -0.19], [-0.085, -0.10, -0.19]];
+    POLY.push({ pts: sac, c: PART_C });
+    pushLoop(S, sac, 1.0);
+    pushLine(S, [[0, 0.17, -0.27], [0, -0.10, -0.19]], 0.6);
+    // 尾骨
+    pushLine(S, [[0, -0.10, -0.19], [0, -0.16, -0.16]], 0.85);
+
+    // 比例校准：真实盆骨 宽:高:深 ≈ 1 : 0.56 : 0.72（以髂嵴宽为 1）
+    var fx = function (q) { return [q[0], -0.05 + (q[1] + 0.05) * 0.79, q[2] * 1.30]; };
+    S = S.map(function (sg) { return { a: fx(sg.a), b: fx(sg.b), w: sg.w, c: sg.c }; });
+    POLY = POLY.map(function (pl) { return { pts: pl.pts.map(fx), c: pl.c }; });
+
+    PART_C = '#c2a9ff';   // 股骨头
+    // ---- 髋关节：股骨头球 + 股骨颈 ----
+    [-1, 1].forEach(function (sg) {
+      var hc = fx([sg * 0.345, -0.13, 0.05]);
+      pushSphere(S, hc, 0.072, 1.05);
+      var nk = fx([sg * 0.400, -0.20, 0.02]);
+      var sh = fx([sg * 0.435, -0.30, -0.02]);
+      pushLine(S, [hc, nk, sh], 1.0);
+    });
+
+    return {
+      segs: S,
+      polys: POLY,
+      guides: [
+        { y: fx([0, 0.26, 0])[1], label: '髂嵴最高点' },
+        { y: fx([0, -0.13, 0])[1], label: '髋臼中心' },
+        { y: fx([0, -0.28, 0])[1], label: '耻骨联合上缘' },
+        { y: fx([0, -0.40, 0])[1], label: '坐骨结节' }
+      ]
+    };
+  }
+
+  var MDL_DEF = {
+    skull:   { color: '#c0a8ff', build: buildSkull },
+    spine:   { color: '#ffd166', build: buildSpine },
+    pelvis:  { color: '#ff8fb1', build: buildPelvis }
+  };
+  var MDL_CACHE = {};
+
+  /* 画当前选中的骨骼 + 它自己的参考六面体 */
+  function drawSkeleton(md) {
+    var name = state.model;
+    if (!name || name === 'box') return;
+    var def = MDL_DEF[name];
+    if (!def) return;
+    if (!MDL_CACHE[name]) MDL_CACHE[name] = def.build();
+    var raw = MDL_CACHE[name];
+
+    // 模型自身包围盒
+    var lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    function grow(p) {
+      for (var k = 0; k < 3; k++) { if (p[k] < lo[k]) lo[k] = p[k]; if (p[k] > hi[k]) hi[k] = p[k]; }
+    }
+    raw.segs.forEach(function (sg) { grow(sg.a); grow(sg.b); });
+    (raw.polys || []).forEach(function (poly) {
+      (poly.spts || (poly.spts = smooth3(poly.pts, true, 1))).forEach(grow);
+    });
+
+    var ex = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    var cen = [(hi[0] + lo[0]) / 2, (hi[1] + lo[1]) / 2, (hi[2] + lo[2]) / 2];
+    var maxEx = Math.max(ex[0], ex[1], ex[2], 1e-3);
+    // 屏幕适配尺度：跟着方盒最大棱长走，但比例始终由骨骼自己决定
+    var unit = Math.max(state.A, state.B, state.C);
+    var s2 = unit / maxEx * 0.97;              // 模型缩放
+    var hx = ex[0] * unit / maxEx / 2;         // 参考六面体半尺寸（比模型大 3%）
+    var hy = ex[1] * unit / maxEx / 2;
+    var hz = ex[2] * unit / maxEx / 2;
+
+    function W(p) { return [(p[0] - cen[0]) * s2, (p[1] - cen[1]) * s2, (p[2] - cen[2]) * s2]; }
+
+    /* 参考六面体：虚线细框，比例固定，不随 a/b/c 变形 */
+    var corners = [[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz],
+                   [-hx, hy, -hz], [hx, hy, -hz], [hx, hy, hz], [-hx, hy, hz]].map(function (p) {
+      return md.pf(p[0], p[1], p[2]);
+    });
+    var E12 = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+    ctx.save();
+    ctx.setLineDash([3, 5]);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = def.color;
+    ctx.globalAlpha = 0.42;
+    E12.forEach(function (e) {
+      ctx.beginPath();
+      ctx.moveTo(corners[e[0]].x, corners[e[0]].y);
+      ctx.lineTo(corners[e[1]].x, corners[e[1]].y);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.7;
+    corners.forEach(function (p) {
+      ctx.beginPath(); ctx.arc(p.x, p.y, 1.9, 0, Math.PI * 2);
+      ctx.fillStyle = def.color; ctx.fill();
+    });
+    ctx.restore();
+
+    /* 关键比例辅助线：绕参考六面体一圈的截面 */
+    ctx.save();
+    ctx.setLineDash([5, 5]);
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = def.color;
+    ctx.globalAlpha = 0.34;
+    raw.guides.forEach(function (g) {
+      var y = (g.y - cen[1]) * s2;
+      var q = [[-hx, y, hz], [hx, y, hz], [hx, y, -hz], [-hx, y, -hz]].map(function (p) {
+        return md.pf(p[0], p[1], p[2]);
+      });
+      ctx.beginPath();
+      ctx.moveTo(q[0].x, q[0].y);
+      for (var i = 1; i < 4; i++) ctx.lineTo(q[i].x, q[i].y);
+      ctx.closePath();
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    /* 骨板淡填充 */
+    (raw.polys || []).forEach(function (poly) {
+      // 填充面与描边用同一套 Chaikin 细分，边缘才重合
+      var sp = poly.spts || (poly.spts = smooth3(poly.pts, true, 1));
+      var q = sp.map(function (p) { var w = W(p); return md.pf(w[0], w[1], w[2]); });
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(q[0].x, q[0].y);
+      for (var i = 1; i < q.length; i++) ctx.lineTo(q[i].x, q[i].y);
+      ctx.closePath();
+      ctx.fillStyle = poly.c || def.color;
+      ctx.globalAlpha = poly.a || 0.15;
+      ctx.fill();
+      ctx.restore();
+    });
+
+    /* 线框：按深度从远到近描一遍，近处粗、浓，远处细、淡 */
+    var list = [];
+    raw.segs.forEach(function (sg) {
+      var a = W(sg.a), b = W(sg.b);
+      var A0 = md.pf(a[0], a[1], a[2]), B0 = md.pf(b[0], b[1], b[2]);
+      list.push({ A: A0, B: B0, d: (A0.d + B0.d) / 2, w: sg.w || 1, c: sg.c });
+    });
+    list.sort(function (p, q) { return q.d - p.d; });
+    var dMax = list.length ? list[0].d : 1;
+    var dMin = list.length ? list[list.length - 1].d : 0;
+    var dR = Math.max(dMax - dMin, 1e-6);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      var t = (it.d - dMin) / dR;              // 0 = 最近，1 = 最远
+      var al = 1 - 0.55 * t;
+      var lw = (1.05 + 1.05 * (1 - t)) * it.w;
+      ctx.globalAlpha = al * 0.5;
+      ctx.strokeStyle = 'rgba(7,10,17,.92)';
+      ctx.lineWidth = lw + 1.9;
+      ctx.beginPath(); ctx.moveTo(it.A.x, it.A.y); ctx.lineTo(it.B.x, it.B.y); ctx.stroke();
+      ctx.globalAlpha = al;
+      ctx.strokeStyle = it.c || def.color;
+      ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.moveTo(it.A.x, it.A.y); ctx.lineTo(it.B.x, it.B.y); ctx.stroke();
+    }
+    ctx.restore();
+
+    /* 比例标注：贴在参考六面体外侧 */
+    ctx.save();
+    ctx.font = '500 ' + fpx(9.5) + ' "Noto Sans SC",system-ui,sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    raw.guides.forEach(function (g) {
+      var y = (g.y - cen[1]) * s2;
+      var pl = md.pf(-hx, y, hz), pr = md.pf(hx, y, hz);
+      var leftFirst = pl.x <= pr.x;
+      var p = leftFirst ? pl : pr;
+      var ta, tx;
+      if (leftFirst && p.x > 100) { ta = 'right'; tx = p.x - 9; }
+      else if (!leftFirst && p.x < md.w - 100) { ta = 'left'; tx = p.x + 9; }
+      else { ta = p.x <= md.w / 2 ? 'right' : 'left'; tx = p.x + (ta === 'left' ? 9 : -9); }
+      ctx.textAlign = ta;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(7,10,17,.9)';
+      ctx.globalAlpha = 0.75;
+      ctx.strokeText(g.label, tx, p.y);
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = def.color;
+      ctx.fillText(g.label, tx, p.y);
+    });
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+    /* ================= 渲染 ================= */
   function render() {
     var md = buildModel();
     var w = md.w, h = md.h, cx = md.cx, cy = md.cy, f = md.f;
@@ -728,9 +1635,13 @@
     drawGrid(w, h);
 
     var P = md.P;
+    var boxOn = state.model === 'box';      // 六面体（含它的棱、顶点、标注、中轴）是否显示
+    var labelOn = boxOn;
+    var anatOn = !!state.model && state.model !== 'box';   // 正在显示某个骨骼
+    var lblAlpha = 1;
 
     /* --- 顶点水平辅助线：过每个顶点的一小段水平点虚线，顶点居于线段中点，长度随棱长自适应 --- */
-    if (state.vg) {
+    if (state.vg && boxOn) {
       var elen = edgeDefs.map(function (e) {
         return Math.hypot(P[e.q].x - P[e.p].x, P[e.q].y - P[e.p].y);
       });
@@ -830,7 +1741,7 @@
     }
 
     /* --- 虚线辅助线：沿棱所在直线延伸，始终指向对应消失点 --- */
-    if (state.guides) {
+    if (state.guides && boxOn) {
       ctx.save();
       ctx.setLineDash([7, 6]);
       ctx.lineWidth = 1.5;
@@ -874,6 +1785,7 @@
     /* --- 中轴：上下两个面中点连线 --- */
     var ax0 = md.axTop, ax1 = md.axBot;
     var axCol = '#e8d9ac';
+    if (boxOn) {
     ctx.save();
     ctx.lineCap = 'round';
     ctx.strokeStyle = 'rgba(232,217,172,.28)';
@@ -889,6 +1801,7 @@
       ctx.fillStyle = 'rgba(240,228,192,.95)'; ctx.fill();
     });
     ctx.restore();
+    }
 
     /* --- 棱 --- */
     // 遮挡判定：先算每个面是否朝向相机（透视下按面中心真实位置算），
@@ -929,7 +1842,7 @@
       while (aa <= -90) aa += 180;
       e.ang = e.len < 1 ? 0 : aa;
       if (e.len > maxL) maxL = e.len;
-      (e.hidden ? hidList : visList).push({ x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, c: e.color });
+      if (boxOn) (e.hidden ? hidList : visList).push({ x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, c: e.color });
     });
 
     /* --- 被遮挡的棱：点划线（先画，可见棱压在上面） --- */
@@ -1001,7 +1914,7 @@
                 label: refAuto ? '自动 · 最长棱' : (refEdgeObj ? refEdgeObj.text + ' ' + refEdgeObj.tag : '中轴') };
 
     /* 基准棱加一层暖色微光，方便对号 */
-    if (refEdgeObj) {
+    if (refEdgeObj && boxOn) {
       var rf1 = P[refEdgeObj.p], rf2 = P[refEdgeObj.q];
       ctx.save();
       ctx.lineCap = 'round';
@@ -1012,7 +1925,7 @@
     }
 
     /* --- 对角线透视校验：每个面的两条对角线交点 = 面心；三组对面面心连线必交于一点 = 中心投影 --- */
-    if (state.diag) {
+    if (state.diag && boxOn) {
       var dh = [state.A / 2, state.B / 2, state.C / 2];
       var fCen = [];
       ctx.save();
@@ -1070,7 +1983,7 @@
     }
 
     /* --- 顶点 --- */
-    P.forEach(function (pt) {
+    if (boxOn) P.forEach(function (pt) {
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2);
       ctx.fillStyle = '#0b1018';
@@ -1137,6 +2050,7 @@
     }
     function drawRuns(runs, xStart, y) {
       var cur = xStart;
+      ctx.globalAlpha = lblAlpha;
       runs.forEach(function (r) {
         ctx.font = r.f;
         ctx.lineWidth = 3;
@@ -1149,6 +2063,7 @@
     }
 
     edgeDefs.forEach(function (e, ei) {
+      if (!labelOn) return;
       var p1 = P[e.p], p2 = P[e.q];
       var mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
       var dx = p2.x - p1.x, dy = p2.y - p1.y;
@@ -1220,7 +2135,7 @@
     var axVis = axRel * refRealVal;
     lastAxis = { rel: axRel, vis: axVis, ang: axAng, len: axLen };
 
-    if (axLen > 3) {
+    if (axLen > 3 && labelOn) {
       (function () {
         var lastRefAttr = (state.refEdge === 'ax');
         var amx = (ax0.x + ax1.x) / 2, amy = (ax0.y + ax1.y) / 2;
@@ -1287,7 +2202,7 @@
       return -1;
     }
     var MGAP = 9;
-    for (var ii = 0; ii < labelDraws.length; ii++) {
+    for (var ii = 0; labelOn && ii < labelDraws.length; ii++) {
       var A2 = labelDraws[ii];
       var guard = 0, flip = 0;
       while (guard < 220) {
@@ -1354,14 +2269,14 @@
       ctx.setLineDash([1.5, 3.8]);
       ctx.lineWidth = 1.9;
       ctx.strokeStyle = '#a8bdd4';
-      ctx.globalAlpha = 0.62;
+      ctx.globalAlpha = 0.62 * lblAlpha;
       ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(mtx, mty); ctx.stroke();
 
       // 末端箭头：指向棱，颜色取该棱色以便对号
       ctx.setLineDash([]);
       ctx.lineWidth = 1.6;
       ctx.strokeStyle = d.e.color;
-      ctx.globalAlpha = 0.85;
+      ctx.globalAlpha = 0.85 * lblAlpha;
       var ah = 6;
       ctx.beginPath();
       ctx.moveTo(mtx - ux * ah - uy * ah * 0.6, mty - uy * ah + ux * ah * 0.6);
@@ -1375,7 +2290,7 @@
       var bx = d.x - d.w / 2, by = d.y - d.h / 2;
       ctx.save();
       roundRect(bx, by, d.w, d.h, 4);
-      ctx.fillStyle = 'rgba(8,12,20,.74)';
+      ctx.fillStyle = 'rgba(8,12,20,' + (anatOn ? '.42' : '.74') + ')';
       ctx.fill();
       ctx.lineWidth = 1;
       ctx.strokeStyle = d.e.color;
@@ -1392,6 +2307,10 @@
         drawRuns(nr, d.x - nr[0].w / 2, d.y);
       }
     });
+    ctx.globalAlpha = 1;
+
+    /* --- 头骨 / 胸骨 / 盆骨：跟随同一套透视与旋转（压在标注之上，保证模型读得清） --- */
+    drawSkeleton(md);
 
     /* --- 消失点标记（可拖） --- */
     vpDisp = {};
@@ -1570,7 +2489,7 @@
   var isPhone = function () { return window.innerWidth <= 780; };
   var hintEl = document.querySelector('.hint');
   var HINT_FULL = hintEl ? hintEl.innerHTML : '';
-  var HINT_MINI = '<b>拖消失点</b>改透视 · <b>拖空白</b>旋转 · <b>双指</b>缩放 · <b>⚙</b>参数<br>' +
+  var HINT_MINI = '<b>拖消失点</b>改透视 · <b>拖空白</b>旋转 · <b>双指</b>缩放 · <b>⚙</b>参数与模型<br>' +
                   '<b>点划线</b>=被挡住的棱 · 手机端棱旁默认只显示编号，数字看下方读数';
 
   var ptrs = {}, pMode = 'single', pinch0 = 0, pinchZoom0 = 1;
@@ -1915,6 +2834,43 @@
   var chkNums = document.getElementById('nums');
   chkGuides.addEventListener('change', function () { state.guides = chkGuides.checked; render(); });
   chkNums.addEventListener('change', function () { state.nums = chkNums.checked; render(); });
+
+  /* ================= 四个模型：各自独立开关 ================= */
+  var mdlBar = document.getElementById('mdlBar');
+  var mdlBtns = mdlBar ? mdlBar.querySelectorAll('button') : [];
+  var LEGEND = {
+    skull: [['颅盖 · 骨缝', '#c2a9ff'], ['面骨 · 眶 · 鼻', '#79d0ff'], ['颞骨 · 枕骨', '#9ec8ff'],
+            ['眼球', '#78f0c4'], ['下颌骨', '#ffce5e'], ['颈段脊骨', '#ffd166']],
+    spine: [['脊柱', '#ffd166'], ['胸骨', '#fff0bf'], ['肋骨', '#ff9a5c'],
+            ['锁骨 · 肩胛骨', '#79d0ff'], ['肩关节球', '#c2a9ff']],
+    pelvis: [['髂骨', '#ff8fb1'], ['耻骨 · 坐骨 · 髋臼', '#79d0ff'], ['骶骨 · 尾骨', '#ffd166'],
+             ['股骨头', '#c2a9ff']]
+  };
+  var legendEl = document.getElementById('mdlLegend');
+  function syncLegend() {
+    if (!legendEl) return;
+    var arr = LEGEND[state.model];
+    if (!arr) { legendEl.innerHTML = ''; return; }
+    legendEl.innerHTML = arr.map(function (it) {
+      return '<span style="color:' + it[1] + '"><b style="background:' + it[1] + '"></b>' +
+             '<em style="font-style:normal;color:#8e9cb2">' + it[0] + '</em></span>';
+    }).join('');
+  }
+  function syncModels() {
+    Array.prototype.forEach.call(mdlBtns, function (b) {
+      b.classList.toggle('on', state.model === b.dataset.m);
+    });
+    syncLegend();
+  }
+  Array.prototype.forEach.call(mdlBtns, function (b) {
+    b.addEventListener('click', function () {
+      var k = b.dataset.m;
+      state.model = (state.model === k) ? null : k;   // 单选：再点一次 = 收起
+      syncModels();
+      render();
+    });
+  });
+  syncModels();
 
   var btnVg = document.getElementById('btnVg');
   var btnVgS = document.getElementById('btnVgS');
