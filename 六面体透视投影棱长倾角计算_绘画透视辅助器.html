@@ -1489,6 +1489,11 @@
     (raw.polys || []).forEach(function (poly) {
       (poly.spts || (poly.spts = smooth3(poly.pts, true, 1))).forEach(grow);
     });
+    // 关键比例辅助线也要落在参考盒内
+    raw.guides.forEach(function (g) {
+      if (g.y > hi[1]) hi[1] = g.y;
+      if (g.y < lo[1]) lo[1] = g.y;
+    });
 
     var ex = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
     var cen = [(hi[0] + lo[0]) / 2, (hi[1] + lo[1]) / 2, (hi[2] + lo[2]) / 2];
@@ -1593,11 +1598,12 @@
     }
     ctx.restore();
 
-    /* 比例标注：贴在参考六面体外侧 */
+    /* 先算辅助线标签位置，供棱标注避让 */
+    var glabels = [];
+    var rectsGuide = [];
     ctx.save();
     ctx.font = '500 ' + fpx(9.5) + ' "Noto Sans SC",system-ui,sans-serif';
     ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
     raw.guides.forEach(function (g) {
       var y = (g.y - cen[1]) * s2;
       var pl = md.pf(-hx, y, hz), pr = md.pf(hx, y, hz);
@@ -1607,14 +1613,188 @@
       if (leftFirst && p.x > 100) { ta = 'right'; tx = p.x - 9; }
       else if (!leftFirst && p.x < md.w - 100) { ta = 'left'; tx = p.x + 9; }
       else { ta = p.x <= md.w / 2 ? 'right' : 'left'; tx = p.x + (ta === 'left' ? 9 : -9); }
-      ctx.textAlign = ta;
+      var gpct = Math.max(0, Math.min(100, (g.y - (cen[1] - ex[1] / 2)) / Math.max(ex[1], 1e-6) * 100));
+      var gTxt = g.label + ' · ' + gpct.toFixed(0) + '%';
+      var gw = ctx.measureText(gTxt).width;
+      glabels.push({ txt: gTxt, x: tx, y: p.y, ta: ta, w: gw });
+      rectsGuide.push([ta === 'left' ? tx + gw / 2 : tx - gw / 2, p.y, gw, 12]);
+    });
+    ctx.restore();
+
+    /* 外框每条棱：实时投影数值（相对 / 投影比 / 角度），同六面体的棱旁标注 */
+    if (state.nums) {
+      var Href = Math.max(ex[1], 1e-6);
+      var vals3 = [ex[0] / Href, 1, ex[2] / Href];
+      var len3 = [ex[0], ex[1], ex[2]];
+      var AX3 = ['宽', '高', '深'];
+      var ccx = 0, ccy = 0;
+      corners.forEach(function (p) { ccx += p.x / 8; ccy += p.y / 8; });
+      var EDGE_AX = [
+        [[0, 1], [3, 2], [4, 5], [7, 6]],
+        [[0, 4], [1, 5], [2, 6], [3, 7]],
+        [[1, 2], [0, 3], [5, 6], [4, 7]]
+      ];
+      // 全局投影尺度：取“投影长 / 真实长”的最大值，据此得到每条棱的投影比
+      var kScale = 0;
+      EDGE_AX.forEach(function (list, ax) {
+        list.forEach(function (e) {
+          var A = corners[e[0]], B = corners[e[1]];
+          var pl = Math.hypot(B.x - A.x, B.y - A.y) || 0;
+          var k = pl / Math.max(len3[ax], 1e-6);
+          if (k > kScale) kScale = k;
+        });
+      });
+      var yLimit = md.h - 46;
+      var rects = [];
+      // 参考盒在屏幕上的凸包：标注一律放到框外
+      var hp = corners.map(function (p) { return [p.x, p.y]; })
+        .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+      function crs(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
+      var lo2 = [], up2 = [];
+      hp.forEach(function (pt) {
+        while (lo2.length >= 2 && crs(lo2[lo2.length - 2], lo2[lo2.length - 1], pt) <= 0) lo2.pop();
+        lo2.push(pt);
+      });
+      hp.slice().reverse().forEach(function (pt) {
+        while (up2.length >= 2 && crs(up2[up2.length - 2], up2[up2.length - 1], pt) <= 0) up2.pop();
+        up2.push(pt);
+      });
+      var HULL = lo2.slice(0, -1).concat(up2.slice(0, -1));
+      var hArea = 0;
+      for (var hi2 = 0; hi2 < HULL.length; hi2++) {
+        var hb = HULL[(hi2 + 1) % HULL.length];
+        hArea += HULL[hi2][0] * hb[1] - hb[0] * HULL[hi2][1];
+      }
+      var hSgn = hArea > 0 ? 1 : -1;
+      function inHullP(pt, pad) {
+        if (HULL.length < 3) return false;
+        for (var i = 0; i < HULL.length; i++) {
+          var a = HULL[i], b = HULL[(i + 1) % HULL.length];
+          var exx = b[0] - a[0], eyy = b[1] - a[1];
+          var ll = Math.hypot(exx, eyy) || 1;
+          if (hSgn * (exx * (pt[1] - a[1]) - eyy * (pt[0] - a[0])) / ll < -pad) return false;
+        }
+        return true;
+      }
+      var lblF = '700 ' + fpx(10) + ' "Noto Sans SC",system-ui,sans-serif';
+      var numF = '600 ' + fpx(10) + ' "Noto Sans SC",system-ui,sans-serif';
+      var keyF = '500 ' + fpx(9) + ' "Noto Sans SC",system-ui,sans-serif';
+      ctx.save();
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+
+      EDGE_AX.forEach(function (list, ax) {
+        list.forEach(function (e, ei) {
+          var A = corners[e[0]], B = corners[e[1]];
+          var mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+          var dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1;
+          var nx = -dy / L, ny = dx / L;
+          var ox = mx - ccx, oy = my - ccy;
+          if (nx * ox + ny * oy < 0) { nx = -nx; ny = -ny; }
+          if (Math.abs(nx * ox + ny * oy) < 12 && ny > 0) { nx = -nx; ny = -ny; }
+          var ang = Math.atan2(dy, dx) * R2D;
+          while (ang > 90) ang -= 180;
+          while (ang <= -90) ang += 180;
+          var pj = (L / Math.max(len3[ax], 1e-6)) / (kScale || 1);
+
+          var r1 = [{ t: AX3[ax] + (ei + 1), f: lblF, c: def.color },
+                    { t: ' 相对 ', f: keyF, c: '#78889b' },
+                    { t: vals3[ax].toFixed(2), f: numF, c: '#c3d3e5' }];
+          var r2 = [{ t: '投影 ', f: keyF, c: '#78889b' },
+                    { t: pj.toFixed(2), f: numF, c: '#93a8bf' },
+                    { t: ' · 角 ', f: keyF, c: '#78889b' },
+                    { t: ang.toFixed(1) + '°', f: numF, c: '#93a8bf' }];
+          function mkR(rs) {
+            var sum = 0;
+            rs.forEach(function (r) { ctx.font = r.f; r.w = ctx.measureText(r.t).width; sum += r.w; });
+            return sum;
+          }
+          var w1 = mkR(r1), w2 = mkR(r2);
+          var bw = Math.max(w1, w2) + 8, bh = 24;
+          var baseOff = Math.abs(nx) * bw / 2 + Math.abs(ny) * bh / 2 + 6;
+
+          var best = null;
+          var cands = [];
+          [1, -1].forEach(function (side) {
+            [6, 12, 18, 26, 36, 48, 62, 78].forEach(function (off) {
+              [0, -1, 1, -2, 2].forEach(function (kk) {
+                var sk = kk * (bw / 2 + 7);
+                cands.push({
+                  x: mx + dx / L * sk + nx * off * side,
+                  y: my + dy / L * sk + ny * off * side,
+                  d: off
+                });
+              });
+            });
+          });
+          for (var ci = 0; ci < cands.length; ci++) {
+            var c = cands[ci];
+            if (c.x - bw / 2 < 6 || c.x + bw / 2 > md.w - 6) continue;
+            if (c.y - bh / 2 < 12 || c.y + bh / 2 > yLimit) continue;
+            if (inHullP([c.x, c.y], 6)) continue;
+            var hit = false;
+            for (var q = 0; q < rects.length; q++) {
+              if (Math.abs(rects[q][0] - c.x) < (rects[q][2] + bw) / 2 + 5 &&
+                  Math.abs(rects[q][1] - c.y) < (rects[q][3] + bh) / 2 + 3) { hit = true; break; }
+            }
+            if (!hit) {
+              for (var q2 = 0; q2 < rectsGuide.length; q2++) {
+                var rg = rectsGuide[q2];
+                if (Math.abs(rg[0] - c.x) < (rg[2] + bw) / 2 + 4 &&
+                    Math.abs(rg[1] - c.y) < (rg[3] + bh) / 2 + 2) { hit = true; break; }
+              }
+            }
+            if (hit) continue;
+            best = c; break;
+          }
+          if (!best) return;
+          rects.push([best.x, best.y, bw, bh]);
+
+          // 引线
+          ctx.globalAlpha = 0.35;
+          ctx.strokeStyle = def.color;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(mx + nx * 3, my + ny * 3);
+          ctx.lineTo(best.x - nx * 4, best.y - ny * 4);
+          ctx.stroke();
+
+          function drawR(rs, y) {
+            var cur = best.x - (rs === r1 ? w1 : w2) / 2;
+            rs.forEach(function (r) {
+              ctx.font = r.f;
+              ctx.textAlign = 'left';
+              ctx.globalAlpha = 0.85;
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = 'rgba(7,10,17,.92)';
+              ctx.strokeText(r.t, cur, y);
+              ctx.globalAlpha = 1;
+              ctx.fillStyle = r.c;
+              ctx.fillText(r.t, cur, y);
+              cur += r.w;
+            });
+          }
+          drawR(r1, best.y - 6);
+          drawR(r2, best.y + 6);
+        });
+      });
+      ctx.restore();
+    }
+
+    /* 比例标注：贴在参考六面体外侧 */
+    ctx.save();
+    ctx.font = '500 ' + fpx(9.5) + ' "Noto Sans SC",system-ui,sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    glabels.forEach(function (g) {
+      ctx.textAlign = g.ta;
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(7,10,17,.9)';
       ctx.globalAlpha = 0.75;
-      ctx.strokeText(g.label, tx, p.y);
+      ctx.strokeText(g.txt, g.x, g.y);
       ctx.globalAlpha = 0.92;
       ctx.fillStyle = def.color;
-      ctx.fillText(g.label, tx, p.y);
+      ctx.fillText(g.txt, g.x, g.y);
     });
     ctx.restore();
     ctx.globalAlpha = 1;
